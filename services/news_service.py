@@ -19,6 +19,7 @@ from datetime import datetime, timedelta
 
 import requests
 from flask import current_app
+from sqlalchemy.exc import IntegrityError
 
 from database import db
 from models.news_cache import NewsCache
@@ -70,7 +71,12 @@ def _cache_set(cache_key, payload):
             response_json=json.dumps(payload),
             expires_at=datetime.utcnow() + timedelta(seconds=ttl_seconds),
         ))
-    db.session.commit()
+        try:
+           db.session.commit()
+        except IntegrityError:
+        # Another request saved the same cache entry a moment ago.
+        # The data is already cached, so just discard this duplicate insert.
+          db.session.rollback()
 
 
 def _normalize_articles(raw_articles):

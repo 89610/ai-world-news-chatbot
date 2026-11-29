@@ -1,0 +1,517 @@
+{% extends "base.html" %}
+
+{% block title %}Weather — {{ app_name }}{% endblock %}
+
+{% block content %}
+<style>
+  .wx-wrap { max-width: 1140px; margin: 0 auto; padding: 36px 16px 70px; }
+
+  .wx-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 18px; flex-wrap: wrap; margin-bottom: 22px; }
+  .wx-head h1 { font-size: clamp(26px, 4vw, 36px); font-weight: 800; margin: 0 0 6px; }
+  .wx-head h1 span {
+    background: linear-gradient(90deg, #0d6efd, #20c997);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .wx-head p { opacity: .7; margin: 0; }
+
+  /* Live clock */
+  .wx-clock {
+    text-align: right; padding: 12px 20px; border-radius: 16px;
+    border: 1px solid rgba(127,127,127,.3); background: rgba(127,127,127,.08);
+  }
+  .wx-clock small { display: block; font-size: 11.5px; opacity: .6; text-transform: uppercase; letter-spacing: .05em; }
+  .wx-clock-time {
+    font-size: 30px; font-weight: 800; line-height: 1.15; font-variant-numeric: tabular-nums;
+    background: linear-gradient(90deg, #0d6efd, #20c997);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .wx-clock-date { font-size: 13.5px; opacity: .8; }
+
+  /* Search row */
+  .wx-search-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 22px; }
+  .wx-search-box { position: relative; flex: 1 1 300px; }
+  .wx-search-box input, .wx-filter {
+    width: 100%; padding: 12px 16px 12px 42px; font-size: 15px; color: inherit;
+    border-radius: 12px; border: 1px solid rgba(127,127,127,.35); background: rgba(127,127,127,.08);
+  }
+  .wx-search-box > i { position: absolute; left: 15px; top: 50%; transform: translateY(-50%); opacity: .6; }
+  .wx-search-box input:focus, .wx-filter:focus { outline: 2px solid #0d6efd; outline-offset: 1px; }
+
+  .wx-suggest {
+    position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 30; display: none;
+    border-radius: 12px; overflow: hidden; border: 1px solid rgba(127,127,127,.35);
+    background: var(--bs-body-bg, #fff); box-shadow: 0 12px 32px rgba(0,0,0,.22);
+  }
+  .wx-suggest.open { display: block; }
+  .wx-suggest button {
+    display: block; width: 100%; text-align: left; padding: 11px 16px; border: 0;
+    background: transparent; color: inherit; font-size: 14px; cursor: pointer;
+  }
+  .wx-suggest button:hover, .wx-suggest button:focus { background: rgba(13,110,253,.12); outline: none; }
+  .wx-suggest small { opacity: .65; }
+  .wx-suggest .wx-empty { padding: 12px 16px; opacity: .65; font-size: 14px; }
+
+  /* Search history rows */
+  .wx-sug-head {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 9px 16px 4px; font-size: 11.5px; opacity: .75; text-transform: uppercase; letter-spacing: .05em;
+  }
+  .wx-suggest .wx-sug-head button {
+    display: inline; width: auto; padding: 2px 6px; font-size: 12px; color: #0d6efd;
+    text-transform: none; letter-spacing: 0; border-radius: 6px;
+  }
+  .wx-sug-row { display: flex; align-items: stretch; }
+  .wx-suggest .wx-sug-row .wx-sug-main { flex: 1; width: auto; }
+  .wx-suggest .wx-sug-row .wx-sug-x { width: 44px; padding: 11px 0; text-align: center; opacity: .5; }
+  .wx-suggest .wx-sug-row .wx-sug-x:hover { opacity: 1; color: #dc3545; }
+  .wx-sug-main i { opacity: .55; margin-right: 6px; }
+
+  .wx-btn {
+    padding: 11px 18px; border-radius: 12px; font-size: 14px; font-weight: 600; cursor: pointer;
+    border: 1px solid rgba(127,127,127,.35); background: rgba(127,127,127,.08); color: inherit;
+  }
+  .wx-btn:hover { background: rgba(13,110,253,.14); }
+  .wx-btn.primary { border: 0; color: #fff; background: linear-gradient(90deg, #0d6efd, #20c997); }
+
+  /* Tabs + toolbar */
+  .wx-toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+  .wx-tabs { display: flex; gap: 8px; }
+  .wx-tab {
+    padding: 9px 18px; border-radius: 999px; font-size: 14px; font-weight: 600; cursor: pointer;
+    border: 1px solid rgba(127,127,127,.35); background: transparent; color: inherit;
+  }
+  .wx-tab.active { color: #fff; border-color: transparent; background: linear-gradient(90deg, #0d6efd, #20c997); }
+  .wx-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .wx-filter { width: 220px; padding-left: 16px; padding-top: 9px; padding-bottom: 9px; }
+  .wx-unit { display: inline-flex; border-radius: 999px; overflow: hidden; border: 1px solid rgba(127,127,127,.35); }
+  .wx-unit button { padding: 8px 14px; border: 0; background: transparent; color: inherit; font-weight: 600; cursor: pointer; }
+  .wx-unit button.active { background: #0d6efd; color: #fff; }
+
+  /* Summary */
+  .wx-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 18px; }
+  .wx-stat { padding: 14px 16px; border-radius: 14px; background: rgba(127,127,127,.08); border: 1px solid rgba(127,127,127,.22); }
+  .wx-stat small { display: block; opacity: .65; font-size: 12px; margin-bottom: 4px; }
+  .wx-stat strong { font-size: 15px; }
+
+  /* Cards */
+  .wx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+  .wx-card {
+    text-align: left; padding: 16px; border-radius: 16px; cursor: pointer; color: inherit; font: inherit;
+    border: 1px solid rgba(127,127,127,.25); background: rgba(127,127,127,.07);
+    transition: transform .18s ease, border-color .18s ease, background .18s ease;
+  }
+  .wx-card:hover { transform: translateY(-3px); border-color: #0d6efd; background: rgba(13,110,253,.08); }
+  .wx-card:focus-visible { outline: 3px solid #0d6efd; outline-offset: 2px; }
+  .wx-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .wx-name { font-weight: 700; font-size: 15px; line-height: 1.25; }
+  .wx-sub { font-size: 12px; opacity: .6; }
+  .wx-icon { font-size: 26px; color: #0d9bff; }
+  .wx-temp { font-size: 34px; font-weight: 800; margin: 8px 0 0; line-height: 1; }
+  .wx-cond { font-size: 13px; opacity: .75; margin: 4px 0 10px; }
+  .wx-meta { display: flex; gap: 14px; font-size: 12.5px; opacity: .8; }
+  
+  /* Day / night */
+  .wx-dn {
+    display: inline-flex; align-items: center; gap: 5px; margin-top: 9px; padding: 3px 10px;
+    border-radius: 999px; font-size: 12px; font-weight: 600; background: rgba(127,127,127,.14);
+  }
+  .wx-dn.day i { color: #f5a300; }
+  .wx-dn.night i { color: #7c83ff; }
+  .wx-card.day { background: linear-gradient(160deg, rgba(255,193,7,.12), rgba(127,127,127,.07)); }
+  .wx-card.night { background: linear-gradient(160deg, rgba(40,55,130,.38), rgba(127,127,127,.07)); }
+  .wx-card.day:hover, .wx-card.night:hover { background: rgba(13,110,253,.1); }
+  .wx-localtime .wx-dn { margin: 0 0 0 auto; }
+
+  .wx-state { padding: 50px 10px; text-align: center; opacity: .7; }
+  .wx-state.error { color: #dc3545; opacity: 1; }
+
+  .wx-credit { margin-top: 34px; font-size: 12.5px; opacity: .6; text-align: center; }
+  .wx-credit a { color: inherit; }
+
+  /* Detail modal */
+  .wx-overlay {
+    position: fixed; inset: 0; z-index: 2000; display: none; align-items: center; justify-content: center;
+    padding: 16px; background: rgba(0,0,0,.55); backdrop-filter: blur(4px);
+  }
+  .wx-overlay.open { display: flex; }
+  .wx-modal {
+    width: 640px; max-width: 100%; max-height: 92vh; overflow-y: auto; padding: 26px; border-radius: 22px;
+    color: var(--bs-body-color, inherit); background: var(--bs-body-bg, #fff);
+    border: 1px solid rgba(127,127,127,.3); box-shadow: 0 30px 80px rgba(0,0,0,.45);
+  }
+  .wx-modal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .wx-modal-head h2 { font-size: 22px; font-weight: 800; margin: 0; }
+  .wx-close { border: 0; background: rgba(127,127,127,.15); color: inherit; width: 36px; height: 36px; border-radius: 50%; font-size: 18px; cursor: pointer; }
+  .wx-localtime {
+    margin-top: 14px; padding: 10px 14px; border-radius: 12px; display: flex; gap: 8px; align-items: center;
+    flex-wrap: wrap; font-size: 14px; background: rgba(13,110,253,.1); font-variant-numeric: tabular-nums;
+  }
+  .wx-localtime i { color: #0d6efd; }
+  .wx-now { display: flex; align-items: center; gap: 18px; margin: 18px 0; }
+  .wx-now .wx-icon { font-size: 62px; }
+  .wx-now .wx-temp { font-size: 58px; margin: 0; }
+  .wx-now small { display: block; opacity: .7; font-size: 14px; }
+  .wx-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 20px; }
+  .wx-details div { padding: 11px 13px; border-radius: 12px; background: rgba(127,127,127,.09); }
+  .wx-details small { display: block; opacity: .65; font-size: 11.5px; }
+  .wx-details strong { font-size: 15px; }
+  .wx-days h3 { font-size: 15px; font-weight: 700; margin: 0 0 10px; }
+  .wx-day { display: grid; grid-template-columns: 56px 30px 1fr auto; align-items: center; gap: 10px; padding: 10px 4px; border-top: 1px solid rgba(127,127,127,.2); font-size: 14px; }
+  .wx-day i { font-size: 20px; color: #0d9bff; }
+  .wx-day .rain { opacity: .65; font-size: 12.5px; }
+
+  @media (max-width: 520px) {
+    .wx-filter { width: 100%; }
+    .wx-now .wx-temp { font-size: 46px; }
+    .wx-clock { text-align: left; width: 100%; }
+  }
+</style>
+
+<div class="wx-wrap">
+  <div class="wx-head">
+    <div>
+      <h1>Weather <span>around you &amp; the world</span></h1>
+      <p>Live conditions for every Tamil Nadu district and major cities worldwide. Search any place on Earth.</p>
+    </div>
+    <div class="wx-clock" aria-label="Current local time">
+      <small>Your local time</small>
+      <div class="wx-clock-time" id="wx-clock-time">--:--:--</div>
+      <div class="wx-clock-date" id="wx-clock-date"></div>
+    </div>
+  </div>
+
+  <div class="wx-search-row">
+    <div class="wx-search-box">
+      <i class="bi bi-search"></i>
+      <input type="search" id="wx-search" placeholder="Search any city or district (e.g. Sivakasi, Tokyo)" autocomplete="off" aria-label="Search for a place">
+      <div class="wx-suggest" id="wx-suggest"></div>
+    </div>
+    <button class="wx-btn primary" id="wx-locate" type="button"><i class="bi bi-geo-alt"></i> Use my location</button>
+  </div>
+
+  <div class="wx-toolbar">
+    <div class="wx-tabs" role="tablist">
+      <button class="wx-tab active" data-tab="districts" role="tab" type="button"><i class="bi bi-geo"></i> Tamil Nadu Districts</button>
+      <button class="wx-tab" data-tab="world" role="tab" type="button"><i class="bi bi-globe2"></i> World Cities</button>
+    </div>
+    <div class="wx-tools">
+      <input type="search" class="wx-filter" id="wx-filter" placeholder="Filter this list..." aria-label="Filter list">
+      <div class="wx-unit" role="group" aria-label="Temperature unit">
+        <button type="button" data-unit="C" class="active">°C</button>
+        <button type="button" data-unit="F">°F</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="wx-summary" id="wx-summary"></div>
+  <div id="wx-content"><div class="wx-state">Loading weather…</div></div>
+
+  <p class="wx-credit">Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>. Updated every few minutes.</p>
+</div>
+
+<!-- Detail modal -->
+<div class="wx-overlay" id="wx-overlay" aria-hidden="true">
+  <div class="wx-modal" role="dialog" aria-modal="true" aria-labelledby="wx-modal-title" id="wx-modal"></div>
+</div>
+
+<script>
+(function () {
+  const state = { tab: 'districts', unit: localStorage.getItem('wx_unit') || 'C', data: {}, filter: '' };
+  const $ = (id) => document.getElementById(id);
+  const content = $('wx-content'), summary = $('wx-summary');
+  const overlay = $('wx-overlay'), modal = $('wx-modal');
+
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const conv = (c) => (c == null ? '–' : Math.round(state.unit === 'C' ? c : c * 9 / 5 + 32));
+  const deg = (c) => conv(c) + '°';
+  const num = (v, d = 0) => (v == null ? '–' : Number(v).toFixed(d));
+  const subtitle = (p) => [p.admin, p.country].filter(Boolean).join(', ');
+
+  async function api(url) {
+    const res = await fetch(url);
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.ok) throw new Error(json.error || 'Something went wrong. Please try again.');
+    return json;
+  }
+
+  /* ---------- Clock: your time, plus each place's local time ---------- */
+  const TIME = { hour: 'numeric', minute: '2-digit' };
+  const TIME_S = { hour: 'numeric', minute: '2-digit', second: '2-digit' };
+
+  function fmt(opts, tz) {
+    try {
+      return new Intl.DateTimeFormat(undefined, tz ? { ...opts, timeZone: tz } : opts).format(new Date());
+    } catch (e) {
+      return new Intl.DateTimeFormat(undefined, opts).format(new Date());
+    }
+  }
+
+  function tick() {
+    $('wx-clock-time').textContent = fmt(TIME_S);
+    $('wx-clock-date').textContent = fmt({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    document.querySelectorAll('[data-tz]').forEach((el) => {
+      const tz = el.dataset.tz;
+      el.textContent = el.dataset.mode === 'modal'
+        ? fmt({ weekday: 'long', day: 'numeric', month: 'long' }, tz) + ' · ' + fmt(TIME_S, tz)
+        : fmt({ weekday: 'short' }, tz) + ' · ' + fmt(TIME, tz);
+    });
+  }
+  setInterval(tick, 1000);
+  tick();
+
+  /* ---------- Cards ---------- */
+    function dayNightBadge(isDay) {
+    return isDay
+      ? '<span class="wx-dn day"><i class="bi bi-sun-fill"></i> Day</span>'
+      : '<span class="wx-dn night"><i class="bi bi-moon-stars-fill"></i> Night</span>';
+  }
+
+  function cardHTML(p, i) {
+    const localTime = state.tab === 'world'
+      ? `<div class="wx-local"><i class="bi bi-clock"></i> <span data-tz="${esc(p.timezone || '')}" data-mode="card"></span></div>`
+      : '';
+    return `<button class="wx-card ${p.is_day ? 'day' : 'night'}" type="button" data-i="${i}">
+      <div class="wx-card-top">
+        <div><div class="wx-name">${esc(p.name)}</div><div class="wx-sub">${esc(p.country || '')}</div></div>
+        <i class="bi ${esc(p.icon)} wx-icon"></i>
+      </div>
+      <div class="wx-temp">${deg(p.temp)}</div>
+      <div class="wx-cond">${esc(p.label)}</div>
+      <div class="wx-meta">
+        <span><i class="bi bi-droplet"></i> ${num(p.humidity)}%</span>
+        <span><i class="bi bi-wind"></i> ${num(p.wind_kmh)} km/h</span>
+      </div>
+      ${dayNightBadge(p.is_day)}
+      ${localTime}
+    </button>`;
+  }
+
+  function renderSummary(list) {
+    const valid = list.filter((p) => p.temp != null);
+    if (!valid.length) { summary.innerHTML = ''; return; }
+    const by = (key, dir) => valid.reduce((a, b) => (dir * (b[key] - a[key]) > 0 ? b : a));
+    const hot = by('temp', 1), cold = by('temp', -1), wind = by('wind_kmh', 1);
+    summary.innerHTML = `
+      <div class="wx-stat"><small><i class="bi bi-thermometer-sun"></i> Hottest</small><strong>${esc(hot.name)} · ${deg(hot.temp)}</strong></div>
+      <div class="wx-stat"><small><i class="bi bi-thermometer-snow"></i> Coolest</small><strong>${esc(cold.name)} · ${deg(cold.temp)}</strong></div>
+      <div class="wx-stat"><small><i class="bi bi-wind"></i> Windiest</small><strong>${esc(wind.name)} · ${num(wind.wind_kmh)} km/h</strong></div>`;
+  }
+
+  function render() {
+    const list = state.data[state.tab];
+    if (!list) return;
+    renderSummary(list);
+    const q = state.filter.trim().toLowerCase();
+    const shown = list.map((p, i) => ({ p, i })).filter(({ p }) => !q || (p.name + ' ' + (p.country || '')).toLowerCase().includes(q));
+    content.innerHTML = shown.length
+      ? `<div class="wx-grid">${shown.map(({ p, i }) => cardHTML(p, i)).join('')}</div>`
+      : '<div class="wx-state">No places match your filter.</div>';
+    tick();
+  }
+
+  async function loadTab(tab) {
+    state.tab = tab;
+    document.querySelectorAll('.wx-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+    if (state.data[tab]) { render(); return; }
+    summary.innerHTML = '';
+    content.innerHTML = '<div class="wx-state">Loading weather…</div>';
+    try {
+      const json = await api('/api/weather/' + tab);
+      state.data[tab] = json.places;
+      if (state.tab === tab) render();
+    } catch (err) {
+      content.innerHTML = `<div class="wx-state error">${esc(err.message)}</div>`;
+    }
+  }
+
+  /* ---------- Detail modal ---------- */
+  function closeModal() {
+    overlay.classList.remove('open');
+    overlay.setAttribute('aria-hidden', 'true');
+  }
+
+  function dayName(iso, i) {
+    if (i === 0) return 'Today';
+    return new Date(iso + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short' });
+  }
+
+  // "2026-11-20T06:12" -> "6:12 AM"
+  function timeOf(iso) {
+    if (!iso) return '–';
+    const [h, m] = iso.slice(11, 16).split(':').map(Number);
+    return (h % 12 || 12) + ':' + String(m).padStart(2, '0') + ' ' + (h < 12 ? 'AM' : 'PM');
+  }
+
+
+  async function openDetail(place) {
+    overlay.classList.add('open');
+    overlay.setAttribute('aria-hidden', 'false');
+    modal.innerHTML = `<div class="wx-modal-head"><div><h2 id="wx-modal-title">${esc(place.name)}</h2>
+      <div class="wx-sub">${esc(subtitle(place))}</div></div>
+      <button class="wx-close" type="button" aria-label="Close">✕</button></div>
+      <div class="wx-state">Loading…</div>`;
+    modal.querySelector('.wx-close').onclick = closeModal;
+
+    try {
+      const { weather } = await api(`/api/weather/detail?lat=${place.lat}&lon=${place.lon}`);
+      const c = weather.current;
+      modal.querySelector('.wx-state').outerHTML = `
+          <div class="wx-localtime"><i class="bi bi-clock"></i> <strong>Local time:</strong>
+          <span data-tz="${esc(weather.timezone || '')}" data-mode="modal"></span>
+          ${dayNightBadge(c.is_day)}</div>
+        <div class="wx-now">
+          <i class="bi ${esc(c.icon)} wx-icon"></i>
+          <div><div class="wx-temp">${deg(c.temp)}</div><small>${esc(c.label)} · Feels like ${deg(c.feels_like)}</small></div>
+        </div>
+        <div class="wx-details">
+          <div><small>Humidity</small><strong>${num(c.humidity)}%</strong></div>
+          <div><small>Wind</small><strong>${num(c.wind_kmh)} km/h</strong></div>
+          <div><small>Pressure</small><strong>${num(c.pressure)} hPa</strong></div>
+          <div><small>Precipitation</small><strong>${num(c.precipitation, 1)} mm</strong></div>
+          <div><small><i class="bi bi-sunrise"></i> Sunrise</small><strong>${timeOf(weather.days[0] && weather.days[0].sunrise)}</strong></div>
+          <div><small><i class="bi bi-sunset"></i> Sunset</small><strong>${timeOf(weather.days[0] && weather.days[0].sunset)}</strong></div>
+        </div>
+        <div class="wx-days"><h3>5-day forecast</h3>
+          ${weather.days.map((d, i) => `
+            <div class="wx-day">
+              <strong>${esc(dayName(d.date, i))}</strong>
+              <i class="bi ${esc(d.icon)}"></i>
+              <span>${esc(d.label)} <span class="rain">· ${num(d.rain_chance)}% rain</span></span>
+              <span><strong>${deg(d.max)}</strong> / ${deg(d.min)}</span>
+            </div>`).join('')}
+        </div>`;
+      tick();
+    } catch (err) {
+      modal.querySelector('.wx-state').outerHTML = `<div class="wx-state error">${esc(err.message)}</div>`;
+    }
+  }
+
+  /* ---------- Events ---------- */
+  content.addEventListener('click', (e) => {
+    const card = e.target.closest('.wx-card');
+    if (card) openDetail(state.data[state.tab][Number(card.dataset.i)]);
+  });
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) closeModal(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeModal(); closeSuggest(); } });
+
+  document.querySelectorAll('.wx-tab').forEach((b) => b.addEventListener('click', () => loadTab(b.dataset.tab)));
+  $('wx-filter').addEventListener('input', (e) => { state.filter = e.target.value; render(); });
+
+  document.querySelectorAll('.wx-unit button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.unit === state.unit);
+    b.addEventListener('click', () => {
+      state.unit = b.dataset.unit;
+      localStorage.setItem('wx_unit', state.unit);
+      document.querySelectorAll('.wx-unit button').forEach((x) => x.classList.toggle('active', x === b));
+      render();
+    });
+  });
+
+  /* ---------- Search history (saved in this browser) ---------- */
+  const HIST_KEY = 'wx_history', HIST_MAX = 8;
+
+  function getHistory() {
+    try {
+      const h = JSON.parse(localStorage.getItem(HIST_KEY) || '[]');
+      return Array.isArray(h) ? h : [];
+    } catch (e) { return []; }
+  }
+  function setHistory(h) {
+    try { localStorage.setItem(HIST_KEY, JSON.stringify(h)); } catch (e) { /* storage blocked: ignore */ }
+  }
+  const placeKey = (p) => Number(p.lat).toFixed(2) + ',' + Number(p.lon).toFixed(2);
+
+  function saveHistory(p) {
+    const item = { name: p.name, admin: p.admin || '', country: p.country || '', lat: Number(p.lat), lon: Number(p.lon) };
+    setHistory([item, ...getHistory().filter((x) => placeKey(x) !== placeKey(item))].slice(0, HIST_MAX));
+  }
+  function removeHistory(i) {
+    const h = getHistory();
+    h.splice(i, 1);
+    setHistory(h);
+  }
+
+  /* ---------- Search with suggestions ---------- */
+  const input = $('wx-search'), suggest = $('wx-suggest');
+  let timer, current = [], mode = 'history';
+
+  function closeSuggest() { suggest.classList.remove('open'); }
+
+  function showHistory() {
+    const h = getHistory();
+    if (!h.length) { closeSuggest(); return; }
+    mode = 'history';
+    current = h;
+    suggest.innerHTML =
+      `<div class="wx-sug-head"><span>Recent searches</span><button type="button" data-act="clear">Clear all</button></div>` +
+      h.map((p, i) => `<div class="wx-sug-row">
+        <button type="button" class="wx-sug-main" data-act="open" data-i="${i}"><i class="bi bi-clock-history"></i>${esc(p.name)} <small>${esc(subtitle(p))}</small></button>
+        <button type="button" class="wx-sug-x" data-act="remove" data-i="${i}" aria-label="Remove ${esc(p.name)} from history">✕</button>
+      </div>`).join('');
+    suggest.classList.add('open');
+  }
+
+  function pick(i) {
+    const p = current[i];
+    if (!p) return;
+    closeSuggest();
+    input.value = '';
+    saveHistory(p);
+    openDetail(p);
+  }
+
+  input.addEventListener('focus', () => { if (input.value.trim().length < 2) showHistory(); });
+
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (q.length < 2) { showHistory(); return; }
+    timer = setTimeout(async () => {
+      try {
+        const json = await api('/api/weather/search?q=' + encodeURIComponent(q));
+        if (input.value.trim() !== q) return; // outdated response
+        mode = 'results';
+        current = json.places;
+        suggest.innerHTML = current.length
+          ? current.map((p, i) => `<button type="button" data-act="open" data-i="${i}">${esc(p.name)} <small>${esc(subtitle(p))}</small></button>`).join('')
+          : '<div class="wx-empty">No places found.</div>';
+      } catch (err) {
+        suggest.innerHTML = `<div class="wx-empty">${esc(err.message)}</div>`;
+      }
+      suggest.classList.add('open');
+    }, 350);
+  });
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && mode === 'results' && current.length && suggest.classList.contains('open')) {
+      e.preventDefault();
+      pick(0);
+    }
+  });
+
+  suggest.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    e.stopPropagation(); // the list re-renders, so don't let the outside-click handler see a detached target
+    const act = btn.dataset.act, i = Number(btn.dataset.i);
+    if (act === 'clear') { setHistory([]); closeSuggest(); }
+    else if (act === 'remove') { removeHistory(i); showHistory(); }
+    else if (act === 'open') { pick(i); }
+  });
+
+  document.addEventListener('click', (e) => { if (!e.target.closest('.wx-search-box')) closeSuggest(); });
+
+  /* ---------- My location ---------- */
+  $('wx-locate').addEventListener('click', () => {
+    if (!navigator.geolocation) { alert('Location is not supported by this browser.'); return; }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => openDetail({ name: 'Your location', lat: pos.coords.latitude.toFixed(4), lon: pos.coords.longitude.toFixed(4) }),
+      () => alert('Could not get your location. Please allow location access and try again.'),
+      { timeout: 10000 }
+    );
+  });
+
+  loadTab('districts');
+})();
+</script>
+{% endblock %}

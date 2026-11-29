@@ -24,6 +24,12 @@
       rel="stylesheet"
     />
 
+    <!-- Bootstrap 5 -->
+    <link
+      href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"
+      rel="stylesheet"
+    />
+
     <!-- App styles -->
     <link
       rel="stylesheet"
@@ -73,7 +79,7 @@
             </li>
             <li class="nav-item">
               <a class="nav-link" href="#" id="navChatLink"
-                ><i class="bx bx-chat"></i> AI Chatbot</a
+                ><i class="bx bx-chat"></i>Chatbot</a
               >
             </li>
             <li class="nav-item">
@@ -83,11 +89,20 @@
                 ><i class="bx bx-bookmark"></i> Bookmarks</a
               >
             </li>
+
+            <li class="nav-item">
+              <a class="nav-link" href="{{ url_for('weather.weather_page') }}">
+                <i class="bi bi-cloud-sun"></i> Weather
+              </a>
+            </li>
+            
             <li class="nav-item">
               <a class="nav-link" href="{{ url_for('home.about_page') }}"
                 ><i class="bx bx-info-circle"></i> About</a
               >
             </li>
+
+            
           </ul>
 
           <div class="d-flex align-items-center gap-2 nav-actions">
